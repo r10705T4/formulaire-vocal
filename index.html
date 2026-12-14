@@ -29,7 +29,8 @@
 <script>
   // ===== À MODIFIER =====
   // URL de déploiement de l'application web Apps Script (se termine par /exec)
-  const URL_SCRIPT = 'COLLEZ_ICI_L_URL_EXEC';
+  const URL_SCRIPT = 'https://script.google.com/macros/s/AKfycbynygGITDUWTc5dxJYEZsDQK9j2kZ4Y-9Xt2o2DsXs0X9AUigIGCdxYlT2IquQQ874R/exec';
+  const JETON = 'd497b8ecb151edc3215c55ba6c4c834f';
   const QUESTIONS = [
     'Présentez-vous en quelques phrases.',
     'Quel est le principal défi que vous rencontrez en ce moment ?',
@@ -102,7 +103,7 @@
             // text/plain évite la requête préliminaire CORS, que Apps Script ne gère pas
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({
-              sessionId, nom: document.getElementById('nom').value.trim(),
+              jeton: JETON, sessionId, nom: document.getElementById('nom').value.trim(),
               index: i + 1, question: texte, mimeType: blob.type,
               base64: String(lecteur.result).split(',')[1]
             })
