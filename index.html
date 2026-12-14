@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Répondez par message vocal</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; color: #202124; }
+    h1 { font-size: 1.4rem; }
+    .carte { border: 1px solid #dadce0; border-radius: 8px; padding: 16px; margin: 16px 0; }
+    .carte h2 { font-size: 1.05rem; margin: 0 0 12px; }
+    button { font-size: 1rem; padding: 10px 16px; border: 0; border-radius: 6px; cursor: pointer; background: #1a73e8; color: #fff; }
+    button.stop { background: #d93025; }
+    button:disabled { background: #bdc1c6; cursor: default; }
+    audio { display: block; width: 100%; margin-top: 12px; }
+    .etat { margin-top: 8px; font-size: .9rem; color: #5f6368; }
+    .ok { color: #188038; }
+    .err { color: #d93025; }
+    input[type=text] { font-size: 1rem; padding: 8px; width: 100%; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <h1>Répondez par message vocal</h1>
+  <label>Votre nom (facultatif)
+    <input type="text" id="nom" autocomplete="name">
+  </label>
+  <div id="questions"></div>
+
+<script>
+  // ===== À MODIFIER =====
+  // URL de déploiement de l'application web Apps Script (se termine par /exec)
+  const URL_SCRIPT = 'COLLEZ_ICI_L_URL_EXEC';
+  const QUESTIONS = [
+    'Présentez-vous en quelques phrases.',
+    'Quel est le principal défi que vous rencontrez en ce moment ?',
+    'Qu\'attendez-vous de ce projet ?'
+  ];
+  // ======================
+
+  const sessionId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+
+  function choisirMime() {
+    const candidats = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    return candidats.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  const conteneur = document.getElementById('questions');
+  QUESTIONS.forEach((texte, i) => {
+    const carte = document.createElement('div');
+    carte.className = 'carte';
+    carte.innerHTML = '<h2></h2><button class="rec">🎤 Enregistrer</button> ' +
+      '<button class="send" disabled>Envoyer</button><audio controls hidden></audio><div class="etat"></div>';
+    carte.querySelector('h2').textContent = (i + 1) + '. ' + texte;
+    conteneur.appendChild(carte);
+
+    const btnRec = carte.querySelector('.rec');
+    const btnSend = carte.querySelector('.send');
+    const audio = carte.querySelector('audio');
+    const etat = carte.querySelector('.etat');
+    let recorder = null, morceaux = [], blob = null, flux = null;
+
+    const dire = (msg, cls) => { etat.textContent = msg; etat.className = 'etat ' + (cls || ''); };
+
+    btnRec.addEventListener('click', async () => {
+      if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+      try {
+        flux = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        dire('Micro inaccessible : ' + e.name + ' — autorisez le micro pour ce site.', 'err');
+        return;
+      }
+      morceaux = [];
+      const mime = choisirMime();
+      recorder = new MediaRecorder(flux, mime ? { mimeType: mime } : undefined);
+      recorder.ondataavailable = e => { if (e.data.size) morceaux.push(e.data); };
+      recorder.onstop = () => {
+        flux.getTracks().forEach(t => t.stop());
+        blob = new Blob(morceaux, { type: recorder.mimeType || mime || 'audio/webm' });
+        audio.src = URL.createObjectURL(blob);
+        audio.hidden = false;
+        btnRec.textContent = '🔁 Réenregistrer';
+        btnRec.classList.remove('stop');
+        btnSend.disabled = false;
+        dire('Écoutez, puis envoyez (ou réenregistrez).');
+      };
+      recorder.start();
+      btnRec.textContent = '⏹ Arrêter';
+      btnRec.classList.add('stop');
+      btnSend.disabled = true;
+      dire('Enregistrement en cours…');
+    });
+
+    btnSend.addEventListener('click', () => {
+      if (!blob) return;
+      btnSend.disabled = true; btnRec.disabled = true;
+      dire('Envoi en cours…');
+      const lecteur = new FileReader();
+      lecteur.onload = async () => {
+        try {
+          const rep = await fetch(URL_SCRIPT, {
+            method: 'POST',
+            // text/plain évite la requête préliminaire CORS, que Apps Script ne gère pas
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              sessionId, nom: document.getElementById('nom').value.trim(),
+              index: i + 1, question: texte, mimeType: blob.type,
+              base64: String(lecteur.result).split(',')[1]
+            })
+          });
+          const r = await rep.json();
+          if (!r.ok) throw new Error(r.erreur);
+          dire('✔ Réponse envoyée', 'ok');
+          btnRec.disabled = false;
+        } catch (err) {
+          dire('Échec : ' + err.message, 'err');
+          btnRec.disabled = false; btnSend.disabled = false;
+        }
+      };
+      lecteur.readAsDataURL(blob);
+    });
+  });
+</script>
+</body>
+</html>
